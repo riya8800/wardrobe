@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Wardrobe</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 480px; margin: 60px auto; padding: 0 16px; }
+    button { padding: 10px 18px; font-size: 16px; cursor: pointer; }
+    #result { margin-top: 24px; font-size: 32px; }
+  </style>
+</head>
+<body>
+  <h1>👗 Wardrobe</h1>
+  <button id="btn">Call the API</button>
+  <div id="result"></div>
+  <button id="colors-btn">Show colours</button>
+  <ul id="colors"></ul>
+  <button id="clothing-types-btn">Show clothing types</button>
+  <ul id="clothing-types"></ul>
+
+  <script>
+    // This runs in the BROWSER. Clicking the button sends an HTTP request
+    // to our Python server, waits for the JSON, and puts the word on screen.
+    document.getElementById("btn").onclick = async () => {
+      const response = await fetch("/api/hello");   // 1. browser -> server
+      const data = await response.json();            // 2. parse JSON reply
+      document.getElementById("result").textContent = data.message; // 3. show it
+    };
+    document.getElementById("colors-btn").onclick = async () => {
+        const response = await fetch("/api/colors");
+        const colors = await response.json();
+
+        const list = document.getElementById("colors");
+        list.innerHTML = "";
+
+        for (const color of colors) {
+          const item = document.createElement("li");
+          item.textContent = color.name;
+          list.appendChild(item);
+        }
+      };
+      document.getElementById("clothing-types-btn").onclick = async () => {
+        const response = await fetch("/api/clothing-types");
+        const clothing_types = await response.json();
+
+        const list = document.getElementById("clothing-types");
+        list.innerHTML = "";
+
+        for (const clothing_type of clothing_types) {
+          const item = document.createElement("li");
+          item.textContent = clothing_type.name;
+          list.appendChild(item);
+        }
+      };
+  </script>
+</body>
+</html>
