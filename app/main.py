@@ -105,6 +105,23 @@ def list_wardrobe(user_id: int):
             for item in items
         ]
 
+
+@app.delete("/api/users/{user_id}/wardrobe/{item_id}", status_code=204)
+def delete_wardrobe_item(user_id: int, item_id: int):
+    with Session(engine) as session:
+        # Matching on user_id too means a user can never delete someone else's item.
+        item = session.scalar(
+            select(WardrobeItem).where(
+                WardrobeItem.id == item_id,
+                WardrobeItem.user_id == user_id,
+            )
+        )
+        if item is None:
+            raise HTTPException(status_code=404, detail=f"Wardrobe item {item_id} not found")
+
+        session.delete(item)
+        session.commit()
+
 # --- UI route --------------------------------------------------------------
 # Visiting http://localhost:8000/ returns the HTML page for the browser.
 @app.get("/")
