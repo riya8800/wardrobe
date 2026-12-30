@@ -51,6 +51,16 @@ def create_user(data: UserCreate):
         session.commit()
         return {"id": user.id, "name": user.name}
 
+@app.get("/api/users")
+def list_users(name: str | None = None):
+    with Session(engine) as session:
+        query = select(User)
+        if name is not None:
+            query = query.where(User.name.ilike(f"%{name}%"))
+        users = session.scalars(query).all()
+        return [{"id": u.id, "name": u.name} for u in users]
+
+
 @app.post("/api/users/{user_id}/wardrobe")
 def add_wardrobe_item(user_id: int, data: WardrobeItemCreate):
     with Session(engine) as session:

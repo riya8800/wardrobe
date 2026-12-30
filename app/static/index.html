@@ -2,56 +2,207 @@
 <html>
 <head>
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Wardrobe</title>
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 480px; margin: 60px auto; padding: 0 16px; }
-    button { padding: 10px 18px; font-size: 16px; cursor: pointer; }
-    #result { margin-top: 24px; font-size: 32px; }
+    body { font-family: system-ui, sans-serif; max-width: 520px; margin: 40px auto; padding: 0 16px; color: #222; }
+    h1 { margin-bottom: 4px; }
+    .card { border: 1px solid #ddd; border-radius: 10px; padding: 16px; margin-top: 16px; }
+    .card h2 { font-size: 18px; margin: 0 0 12px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    input, select, button { font-size: 15px; padding: 8px 10px; border-radius: 6px; border: 1px solid #bbb; }
+    input, select { flex: 1; min-width: 120px; }
+    button { background: #222; color: #fff; border-color: #222; cursor: pointer; }
+    button:disabled { opacity: 0.5; cursor: default; }
+    .message { margin-top: 10px; font-size: 14px; min-height: 18px; }
+    .message.error { color: #c62828; }
+    .message.ok { color: #2e7d32; }
+    ul { padding-left: 20px; margin: 0; }
+    li { padding: 4px 0; }
+    .muted { color: #777; font-size: 14px; }
   </style>
 </head>
 <body>
   <h1>👗 Wardrobe</h1>
-  <button id="btn">Call the API</button>
-  <div id="result"></div>
-  <button id="colors-btn">Show colours</button>
-  <ul id="colors"></ul>
-  <button id="clothing-types-btn">Show clothing types</button>
-  <ul id="clothing-types"></ul>
+  <div class="muted">Pick the clothes you own.</div>
+
+  <!-- 1. Who are you? -->
+  <div class="card">
+    <h2>1. Choose a user</h2>
+    <div class="row">
+      <input id="user-id" type="number" min="1" placeholder="User id, e.g. 1" />
+      <button id="load-user-btn">Load wardrobe</button>
+    </div>
+    <div class="row" style="margin-top: 8px">
+      <input id="new-user-name" placeholder="…or create a new user: name" />
+      <button id="create-user-btn">Create user</button>
+    </div>
+    <div id="user-message" class="message"></div>
+  </div>
+
+  <!-- 2. Add an item -->
+  <div class="card">
+    <h2>2. Add something you own</h2>
+    <div class="row">
+      <select id="clothing-type-select"></select>
+      <select id="color-select"></select>
+      <button id="add-item-btn" disabled>Add</button>
+    </div>
+    <div id="add-message" class="message"></div>
+  </div>
+
+  <!-- 3. The wardrobe -->
+  <div class="card">
+    <h2>3. <span id="wardrobe-title">Wardrobe</span></h2>
+    <ul id="wardrobe-list"></ul>
+    <div id="wardrobe-empty" class="muted">Load a user to see their wardrobe.</div>
+  </div>
 
   <script>
-    // This runs in the BROWSER. Clicking the button sends an HTTP request
-    // to our Python server, waits for the JSON, and puts the word on screen.
-    document.getElementById("btn").onclick = async () => {
-      const response = await fetch("/api/hello");   // 1. browser -> server
-      const data = await response.json();            // 2. parse JSON reply
-      document.getElementById("result").textContent = data.message; // 3. show it
+    // ----- Small helpers ------------------------------------------------------
+
+    // Calls one of our APIs and returns the JSON. If the API answers with an
+    // error (404, 422, ...), throws an Error with the API's message instead.
+    async function callApi(url, options = {}) {
+      const response = await fetch(url, {
+        headers: { "Content-Type": "application/json" },
+        ...options,
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        // FastAPI errors look like {"detail": "..."} or {"detail": [{"msg": "..."}]}
+        const detail = Array.isArray(data.detail) ? data.detail[0].msg : data.detail;
+        throw new Error(detail || `Request failed (${response.status})`);
+      }
+      return data;
+    }
+
+    function showMessage(elementId, text, kind) {
+      const el = document.getElementById(elementId);
+      el.textContent = text;
+      el.className = `message ${kind || ""}`;
+    }
+
+    // Fills a <select> with options from a list like [{id: 1, name: "Black"}].
+    function fillSelect(selectId, items, placeholder) {
+      const select = document.getElementById(selectId);
+      select.innerHTML = "";
+      const first = document.createElement("option");
+      first.value = "";
+      first.textContent = placeholder;
+      select.appendChild(first);
+      for (const item of items) {
+        const option = document.createElement("option");
+        option.value = item.id;          // what we send to the API
+        option.textContent = item.name;  // what the user sees
+        select.appendChild(option);
+      }
+    }
+
+    // The user whose wardrobe is shown. null until one is loaded.
+    let currentUserId = null;
+
+    // ----- Load the dropdowns when the page opens -------------------------------
+
+    async function loadCatalog() {
+      try {
+        const [clothingTypes, colors] = await Promise.all([
+          callApi("/api/clothing-types"),
+          callApi("/api/colors"),
+        ]);
+        fillSelect("clothing-type-select", clothingTypes, "Clothing type…");
+        fillSelect("color-select", colors, "Colour…");
+      } catch (error) {
+        showMessage("add-message", `Couldn't load the catalog: ${error.message}`, "error");
+      }
+    }
+
+    // ----- Show a user's wardrobe -----------------------------------------------
+
+    async function loadWardrobe(userId) {
+      const list = document.getElementById("wardrobe-list");
+      const empty = document.getElementById("wardrobe-empty");
+      try {
+        const items = await callApi(`/api/users/${userId}/wardrobe`);
+        currentUserId = userId;
+        document.getElementById("wardrobe-title").textContent = `Wardrobe of user ${userId}`;
+        document.getElementById("add-item-btn").disabled = false;
+        showMessage("user-message", `Showing user ${userId}.`, "ok");
+
+        list.innerHTML = "";
+        for (const item of items) {
+          const li = document.createElement("li");
+          li.textContent = `${item.color} ${item.clothing_type}`;
+          list.appendChild(li);
+        }
+        empty.textContent = items.length === 0 ? "Nothing here yet. Add something above." : "";
+      } catch (error) {
+        currentUserId = null;
+        document.getElementById("add-item-btn").disabled = true;
+        document.getElementById("wardrobe-title").textContent = "Wardrobe";
+        list.innerHTML = "";
+        empty.textContent = "Load a user to see their wardrobe.";
+        showMessage("user-message", error.message, "error");
+      }
+    }
+
+    document.getElementById("load-user-btn").onclick = () => {
+      const userId = document.getElementById("user-id").value;
+      if (!userId) {
+        showMessage("user-message", "Type a user id first.", "error");
+        return;
+      }
+      loadWardrobe(userId);
     };
-    document.getElementById("colors-btn").onclick = async () => {
-        const response = await fetch("/api/colors");
-        const colors = await response.json();
 
-        const list = document.getElementById("colors");
-        list.innerHTML = "";
+    // ----- Create a user ----------------------------------------------------------
 
-        for (const color of colors) {
-          const item = document.createElement("li");
-          item.textContent = color.name;
-          list.appendChild(item);
-        }
-      };
-      document.getElementById("clothing-types-btn").onclick = async () => {
-        const response = await fetch("/api/clothing-types");
-        const clothing_types = await response.json();
+    document.getElementById("create-user-btn").onclick = async () => {
+      const nameInput = document.getElementById("new-user-name");
+      const name = nameInput.value.trim();
+      if (!name) {
+        showMessage("user-message", "Type a name first.", "error");
+        return;
+      }
+      try {
+        const user = await callApi("/api/users", {
+          method: "POST",
+          body: JSON.stringify({ name }),
+        });
+        nameInput.value = "";
+        document.getElementById("user-id").value = user.id;
+        await loadWardrobe(user.id);
+        showMessage("user-message", `Created ${user.name} with id ${user.id}.`, "ok");
+      } catch (error) {
+        showMessage("user-message", error.message, "error");
+      }
+    };
 
-        const list = document.getElementById("clothing-types");
-        list.innerHTML = "";
+    // ----- Add an item ------------------------------------------------------------
 
-        for (const clothing_type of clothing_types) {
-          const item = document.createElement("li");
-          item.textContent = clothing_type.name;
-          list.appendChild(item);
-        }
-      };
+    document.getElementById("add-item-btn").onclick = async () => {
+      const clothingTypeId = document.getElementById("clothing-type-select").value;
+      const colorId = document.getElementById("color-select").value;
+      if (!clothingTypeId || !colorId) {
+        showMessage("add-message", "Pick a clothing type and a colour.", "error");
+        return;
+      }
+      try {
+        await callApi(`/api/users/${currentUserId}/wardrobe`, {
+          method: "POST",
+          body: JSON.stringify({
+            clothing_type_id: Number(clothingTypeId),
+            color_id: Number(colorId),
+          }),
+        });
+        showMessage("add-message", "Added ✨", "ok");
+        await loadWardrobe(currentUserId);
+      } catch (error) {
+        showMessage("add-message", error.message, "error");
+      }
+    };
+
+    loadCatalog();
   </script>
 </body>
 </html>
